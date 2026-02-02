@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام مخبز البركة المتكامل - سحابي</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+
+    <style>
+        /* الحفاظ على جميع تنسيقاتك الأصلية كما هي */
+        :root {
+            --bg-light: #f8fafc;
+            --text-main: #1e293b;
+            --accent: #3b82f6;
+            --whatsapp-green: #25d366;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+        }
+        
+        body { background-color: var(--bg-light); color: var(--text-main); font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; }
+        .sidebar { background: #ffffff; width: 260px; height: 100vh; position: fixed; border-left: 1px solid #e2e8f0; padding: 20px; z-index: 1000; overflow-y: auto; }
+        .nav-link { color: #64748b; padding: 12px 15px; border-radius: 8px; margin-bottom: 5px; cursor: pointer; display: flex; align-items: center; transition: 0.2s; text-decoration: none; }
+        .nav-link:hover, .nav-link.active { background: #eff6ff; color: var(--accent); }
+        .nav-link i { margin-left: 10px; width: 20px; }
+        .content { margin-right: 260px; padding: 30px; }
+        .table-container { background: white; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; margin-top: 20px; }
+        th { background: #f1f5f9 !important; color: #475569; padding: 15px !important; font-size: 0.9rem; }
+        td { padding: 12px 15px !important; border-bottom: 1px solid #f1f5f9; }
+        .stat-card { background: white; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 20px; }
+        
+        .chat-container { position: fixed; bottom: 20px; left: 20px; z-index: 1050; }
+        .chat-btn { background: var(--whatsapp-green); color: white; border: none; border-radius: 50%; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; font-size: 24px; cursor: pointer; }
+        .chat-window { position: fixed; bottom: 90px; left: 20px; width: 350px; height: 500px; background: white; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.15); display: none; flex-direction: column; overflow: hidden; z-index: 1060; }
+        .chat-header { background: var(--accent); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+        .chat-messages { flex: 1; padding: 15px; overflow-y: auto; background: #f9fafb; display: flex; flex-direction: column; }
+        .message-sent { background: #dcf8c6; padding: 8px 12px; border-radius: 15px 15px 0 15px; align-self: flex-end; margin-bottom: 8px; max-width: 80%; }
+        .message-received { background: white; padding: 8px 12px; border-radius: 15px 15px 15px 0; align-self: flex-start; margin-bottom: 8px; max-width: 80%; border: 1px solid #e2e8f0; }
+
+        .admin-only { display: block; }
+        body.distributor-mode .admin-only { display: none !important; }
+        body.distributor-mode .sidebar { display: none; }
+        body.distributor-mode .content { margin-right: 0; padding: 15px; }
+        
+        @media (max-width: 768px) { .sidebar { width: 70px; } .sidebar span { display: none; } .content { margin-right: 70px; } }
+    </style>
+</head>
+<body class="admin-mode" id="mainBody">
+
+<aside class="sidebar no-print admin-only">
+    <div class="mb-4 text-center fw-bold fs-5 text-primary">
+        <i class="fas fa-bread-slice me-2"></i><span>لوحة الإدارة</span>
+    </div>
+    <nav>
+        <div class="nav-link active" onclick="showPage('dashboard', this)"><i class="fas fa-home"></i><span>الرئيسية</span></div>
+        <div class="nav-link" onclick="showPage('distributors', this)"><i class="fas fa-users"></i><span>الموزعين</span></div>
+        <div class="nav-link" onclick="showPage('sales', this)"><i class="fas fa-shopping-cart"></i><span>المبيعات</span></div>
+        <div class="nav-link" onclick="showPage('payments', this)"><i class="fas fa-cash-register"></i><span>التسديدات</span></div>
+        <div class="nav-link" onclick="showPage('reports', this)"><i class="fas fa-file-invoice"></i><span>التقارير العامة</span></div>
+    </nav>
+</aside>
+
+<main class="content">
+    <div id="distributor-portal-header" style="display:none;" class="mb-4">
+        <div class="card bg-success text-white p-3 border-0 shadow-sm">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h5 class="m-0">أهلاً بك: <span id="dist-name-display"></span></h5>
+                    <small>بوابة المتابعة المباشرة - مخبز البركة</small>
+                </div>
+                <button class="btn btn-light btn-sm" onclick="location.reload()"><i class="fas fa-sync"></i> تحديث</button>
+            </div>
+        </div>
+    </div>
+
+    <section id="dashboard" class="admin-only">
+        <h4 class="fw-bold mb-4">نظرة عامة</h4>
+        <div class="row mb-4">
+            <div class="col-md-4"><div class="stat-card"><h6>إجمالي المبيعات</h6><h3 id="dash-sales">0.00</h3></div></div>
+            <div class="col-md-4"><div class="stat-card text-success"><h6>إجمالي المقبوض</h6><h3 id="dash-paid">0.00</h3></div></div>
+            <div class="col-md-4"><div class="stat-card text-danger"><h6>إجمالي الديون</h6><h3 id="dash-debt">0.00</h3></div></div>
+        </div>
+        <div class="table-container">
+            <table class="table align-middle">
+                <thead><tr><th>الموزع</th><th>إجمالي الكمية</th><th>المسحوبات</th><th>المدفوع</th><th>المتبقي</th><th>الإجراء</th></tr></thead>
+                <tbody id="dash-table"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="distributors" style="display:none;" class="admin-only">
+        <h4 class="mb-4">إضافة موزع جديد</h4>
+        <div class="card p-4">
+            <div class="row g-3">
+                <div class="col-md-5"><input type="text" id="d-name" class="form-control" placeholder="اسم الموزع"></div>
+                <div class="col-md-5"><input type="text" id="d-phone" class="form-control" placeholder="رقم الهاتف"></div>
+                <div class="col-md-2"><button class="btn btn-primary w-100" onclick="addDist()">إضافة</button></div>
+            </div>
+        </div>
+        <div class="table-container mt-4">
+            <table class="table">
+                <thead><tr><th>الاسم</th><th>الهاتف</th><th>رابط التفعيل الشخصي</th><th>حذف</th></tr></thead>
+                <tbody id="dist-table"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="sales" style="display:none;" class="admin-only">
+        <h4 class="mb-4">تسجيل مبيعات</h4>
+        <div class="card p-4 mb-4">
+            <div class="row g-3">
+                <div class="col-md-3"><select id="s-dist" class="form-select dist-dropdown"></select></div>
+                <div class="col-md-2"><input type="text" id="s-inv-no" class="form-control" placeholder="رقم الفاتورة"></div>
+                <div class="col-md-2"><input type="number" id="s-qty" class="form-control" placeholder="الكمية"></div>
+                <div class="col-md-2"><input type="number" id="s-price" class="form-control" placeholder="السعر"></div>
+                <div class="col-md-3"><button class="btn btn-danger w-100" onclick="saveSale()">حفظ</button></div>
+            </div>
+        </div>
+        <div class="table-container"><table class="table"><thead><tr><th>التاريخ</th><th>الفاتورة</th><th>الموزع</th><th>الكمية</th><th>الإجمالي</th><th>حذف</th></tr></thead><tbody id="sales-table"></tbody></table></div>
+    </section>
+
+    <section id="payments" style="display:none;" class="admin-only">
+        <h4 class="mb-4">تسجيل مقبوضات</h4>
+        <div class="card p-4 mb-4">
+            <div class="row g-3">
+                <div class="col-md-4"><select id="p-dist" class="form-select dist-dropdown" onchange="updatePendingInvoices()"></select></div>
+                <div class="col-md-4"><select id="p-inv-ref" class="form-select"><option value="">-- اختر الفاتورة --</option></select></div>
+                <div class="col-md-2"><input type="number" id="p-amt" class="form-control" placeholder="المبلغ"></div>
+                <div class="col-md-2"><button class="btn btn-success w-100" onclick="savePay()">تسجيل</button></div>
+            </div>
+        </div>
+        <div class="table-container"><table class="table"><thead><tr><th>التاريخ</th><th>الموزع</th><th>الفاتورة</th><th>المبلغ</th><th>حذف</th></tr></thead><tbody id="payments-table"></tbody></table></div>
+    </section>
+
+    <section id="reports" style="display:none;">
+        <h4 class="mb-4">كشف الحساب التفصيلي</h4>
+        <div class="card p-3 mb-4 admin-only" id="report-filter-area">
+            <div class="row g-3">
+                <div class="col-md-6"><select id="r-dist" class="form-select dist-dropdown" onchange="runReport()"></select></div>
+                <div class="col-md-6"><button class="btn btn-dark w-100" onclick="window.print()">طباعة الكشف</button></div>
+            </div>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead><tr><th>التاريخ</th><th>البيان</th><th>الكمية</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
+                <tbody id="report-body"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<div class="chat-container">
+    <div class="chat-btn" onclick="toggleChat()"><i class="fas fa-comments"></i></div>
+</div>
+<div class="chat-window" id="chat-window">
+    <div class="chat-header"><span>المراسلة المباشرة</span><button class="btn btn-sm text-white" onclick="toggleChat()"><i class="fas fa-times"></i></button></div>
+    <div id="chat-list" class="admin-only" style="overflow-y:auto; flex:1"></div>
+    <div id="chat-view" style="display:none; flex-direction:column; height:100%">
+        <div class="p-2 border-bottom d-flex align-items-center admin-only">
+            <button class="btn btn-sm btn-outline-secondary me-2" onclick="backToChatList()"><i class="fas fa-arrow-right"></i></button>
+            <span id="active-chat-name" class="fw-bold"></span>
+        </div>
+        <div class="chat-messages" id="chat-messages"></div>
+        <div class="chat-input p-2 border-top">
+            <div class="input-group"><input type="text" id="chat-input" class="form-control" placeholder="اكتب رسالتك..."><button class="btn btn-primary" onclick="sendMsg()"><i class="fas fa-paper-plane"></i></button></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ربط إعدادات Firebase الخاصة بك
+    const firebaseConfig = {
+        apiKey: "AIzaSyCrMLG5FY61Efx-Iflu-Scit_uxH7JEg5U",
+        authDomain: "bakery-4cb92.firebaseapp.com",
+        projectId: "bakery-4cb92",
+        storageBucket: "bakery-4cb92.firebasestorage.app",
+        messagingSenderId: "170221295990",
+        appId: "1:170221295990:web:38018b839ee4299adc4257"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    let dists = [];
+    let trans = [];
+    let messages = [];
+    let activeChat = null;
+    let isDistributorPortal = false;
+
+    // مزامنة البيانات لحظياً من السحابة
+    function startSync() {
+        db.collection("dists").onSnapshot(snap => {
+            dists = snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+            refreshUI();
+            checkLinkToken();
+        });
+
+        db.collection("transactions").onSnapshot(snap => {
+            trans = snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+            refreshUI();
+        });
+
+        db.collection("messages").onSnapshot(snap => {
+            messages = snap.docs.map(doc => doc.data());
+            refreshChatView();
+        });
+    }
+
+    function checkLinkToken() {
+        const params = new URLSearchParams(window.location.search);
+        const token = params.get('token');
+        if (token && !isDistributorPortal) {
+            const dist = dists.find(d => d.token === token);
+            if (dist) activateDistributorPortal(dist);
+        }
+    }
+
+    function activateDistributorPortal(dist) {
+        isDistributorPortal = true;
+        document.body.classList.add('distributor-mode');
+        document.getElementById('distributor-portal-header').style.display = 'block';
+        document.getElementById('dist-name-display').innerText = dist.name;
+        activeChat = dist.name;
+        document.getElementById('chat-list').style.display = 'none';
+        document.getElementById('chat-view').style.display = 'flex';
+        showPage('reports');
+        renderReportData(dist.name);
+    }
+
+    async function addDist() {
+        const name = document.getElementById('d-name').value.trim();
+        const phone = document.getElementById('d-phone').value.trim();
+        if(name) {
+            const token = 'brk_' + Math.random().toString(36).substr(2, 9);
+            await db.collection("dists").add({ name, phone, token });
+            document.getElementById('d-name').value = '';
+            document.getElementById('d-phone').value = '';
+        }
+    }
+
+    async function saveSale() {
+        const dist = document.getElementById('s-dist').value;
+        const invNo = document.getElementById('s-inv-no').value;
+        const qty = parseFloat(document.getElementById('s-qty').value) || 0;
+        const price = parseFloat(document.getElementById('s-price').value) || 0;
+        if(dist && invNo && qty > 0) {
+            await db.collection("transactions").add({
+                type: 'sale', dist, invNo, qty, amt: qty*price, 
+                date: new Date().toISOString().split('T')[0], timestamp: Date.now()
+            });
+            document.getElementById('s-qty').value = '';
+        }
+    }
+
+    async function savePay() {
+        const dist = document.getElementById('p-dist').value;
+        const invNo = document.getElementById('p-inv-ref').value;
+        const amt = parseFloat(document.getElementById('p-amt').value) || 0;
+        if(dist && amt > 0) {
+            await db.collection("transactions").add({
+                type: 'pay', dist, invNo, amt, 
+                date: new Date().toISOString().split('T')[0], timestamp: Date.now()
+            });
+            document.getElementById('p-amt').value = '';
+        }
+    }
+
+    function refreshUI() {
+        if(isDistributorPortal) {
+            renderReportData(document.getElementById('dist-name-display').innerText);
+            return;
+        }
+
+        // تحديث القوائم المنسدلة
+        document.querySelectorAll('.dist-dropdown').forEach(select => {
+            const currentVal = select.value;
+            select.innerHTML = '<option value="">اختر موزع...</option>' + 
+                dists.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+            select.value = currentVal;
+        });
+
+        // جدول الموزعين
+        document.getElementById('dist-table').innerHTML = dists.map(d => `
+            <tr><td>${d.name}</td><td>${d.phone}</td>
+            <td><button class="btn btn-sm btn-outline-primary" onclick="copyDistLink('${d.token}')"><i class="fas fa-copy"></i> نسخ الرابط</button></td>
+            <td><button class="btn btn-sm btn-danger" onclick="deleteDoc('dists','${d.id}')">حذف</button></td></tr>`).join('');
+
+        // تحديث الإحصائيات
+        const ts = trans.filter(t=>t.type==='sale').reduce((a,b)=>a+b.amt,0);
+        const tp = trans.filter(t=>t.type==='pay').reduce((a,b)=>a+b.amt,0);
+        document.getElementById('dash-sales').innerText = ts.toFixed(2);
+        document.getElementById('dash-paid').innerText = tp.toFixed(2);
+        document.getElementById('dash-debt').innerText = (ts-tp).toFixed(2);
+
+        // جدول الرئيسية
+        document.getElementById('dash-table').innerHTML = dists.map(d => {
+            const s = trans.filter(t=>t.dist===d.name && t.type==='sale').reduce((a,b)=>a+b.amt,0);
+            const q = trans.filter(t=>t.dist===d.name && t.type==='sale').reduce((a,b)=>a+b.qty,0);
+            const p = trans.filter(t=>t.dist===d.name && t.type==='pay').reduce((a,b)=>a+b.amt,0);
+            return `<tr><td>${d.name}</td><td>${q}</td><td>${s.toFixed(2)}</td><td>${p.toFixed(2)}</td><td>${(s-p).toFixed(2)}</td>
+            <td><button class="btn btn-sm btn-info" onclick="openChat('${d.name}'); toggleChat()">دردشة</button></td></tr>`;
+        }).join('');
+
+        // جداول المبيعات والقبض
+        document.getElementById('sales-table').innerHTML = trans.filter(t => t.type==='sale').sort((a,b)=>b.timestamp-a.timestamp).map(t => `
+            <tr><td>${t.date}</td><td>${t.invNo}</td><td>${t.dist}</td><td>${t.qty}</td><td>${t.amt.toFixed(2)}</td>
+            <td><button class="btn btn-sm btn-outline-danger" onclick="deleteDoc('transactions','${t.id}')">حذف</button></td></tr>`).join('');
+        
+        document.getElementById('payments-table').innerHTML = trans.filter(t => t.type==='pay').sort((a,b)=>b.timestamp-a.timestamp).map(t => `
+            <tr><td>${t.date}</td><td>${t.dist}</td><td>${t.invNo}</td><td>${t.amt.toFixed(2)}</td>
+            <td><button class="btn btn-sm btn-outline-danger" onclick="deleteDoc('transactions','${t.id}')">حذف</button></td></tr>`).join('');
+
+        refreshChatList();
+    }
+
+    function renderReportData(name) {
+        let balance = 0;
+        document.getElementById('report-body').innerHTML = trans.filter(t => t.dist === name).sort((a,b)=>a.timestamp-b.timestamp).map(t => {
+            const dr = t.type === 'sale' ? t.amt : 0;
+            const cr = t.type === 'pay' ? t.amt : 0;
+            balance += (dr - cr);
+            return `<tr><td>${t.date}</td><td>${t.type==='sale'?'فاتورة '+t.invNo:'تسديد'}</td><td>${t.qty||'-'}</td><td>${dr.toFixed(2)}</td><td>${cr.toFixed(2)}</td><td>${balance.toFixed(2)}</td></tr>`;
+        }).join('');
+    }
+
+    async function sendMsg() {
+        const input = document.getElementById('chat-input');
+        if(!input.value.trim() || !activeChat) return;
+        await db.collection("messages").add({
+            dist: activeChat, message: input.value, 
+            dir: isDistributorPortal ? 'in' : 'out', timestamp: Date.now()
+        });
+        input.value = '';
+    }
+
+    function copyDistLink(token) {
+        const url = window.location.origin + window.location.pathname + '?token=' + token;
+        navigator.clipboard.writeText(url);
+        alert("تم نسخ الرابط السحابي للموزع!");
+    }
+
+    function showPage(id, el) {
+        document.querySelectorAll('section').forEach(s => s.style.display = 'none');
+        document.getElementById(id).style.display = 'block';
+        if(el) {
+            document.querySelectorAll('.nav-link').forEach(n => n.classList.remove('active'));
+            el.classList.add('active');
+        }
+    }
+
+    function toggleChat() {
+        const win = document.getElementById('chat-window');
+        win.style.display = (win.style.display === 'flex') ? 'none' : 'flex';
+    }
+
+    function openChat(name) {
+        activeChat = name;
+        document.getElementById('chat-list').style.display = 'none';
+        document.getElementById('chat-view').style.display = 'flex';
+        document.getElementById('active-chat-name').innerText = name;
+        refreshChatView();
+    }
+
+    function refreshChatList() {
+        document.getElementById('chat-list').innerHTML = dists.map(d => `<div class="p-3 border-bottom" style="cursor:pointer" onclick="openChat('${d.name}')">${d.name}</div>`).join('');
+    }
+
+    function refreshChatView() {
+        if(!activeChat) return;
+        const container = document.getElementById('chat-messages');
+        const chatMsgs = messages.filter(m => m.dist === activeChat).sort((a,b)=>a.timestamp-b.timestamp);
+        container.innerHTML = chatMsgs.map(m => {
+            const isMe = (isDistributorPortal && m.dir === 'in') || (!isDistributorPortal && m.dir === 'out');
+            return `<div class="${isMe ? 'message-sent' : 'message-received'}">${m.message}</div>`;
+        }).join('');
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function backToChatList() {
+        document.getElementById('chat-list').style.display = 'block';
+        document.getElementById('chat-view').style.display = 'none';
+    }
+
+    async function deleteDoc(col, id) { if(confirm('هل أنت متأكد؟')) await db.collection(col).doc(id).delete(); }
+
+    function runReport() { renderReportData(document.getElementById('r-dist').value); }
+
+    // تشغيل النظام
+    startSync();
+</script>
+</body>
+</html>
